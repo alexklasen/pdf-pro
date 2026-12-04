@@ -277,6 +277,8 @@ body[aria-busy="true"] .kopf .haupt{opacity:.6; cursor:progress}
 .griff-flaeche{fill:transparent; cursor:nwse-resize; touch-action:none}
 .griff.seite-x, .griff-flaeche.seite-x{cursor:ew-resize}
 .notiz.erledigt{opacity:.55}
+#einrasten[aria-pressed="true"]{color:var(--akzent-2); background:var(--akzent-hauch); border-color:var(--akzent)}
+#einrasten[aria-pressed="false"]{opacity:.6}
 .feldarten{display:grid; grid-template-columns:repeat(auto-fill,minmax(128px,1fr)); gap:var(--a2); padding:var(--a2)}
 .feldarten.klein{grid-template-columns:repeat(auto-fill,minmax(84px,1fr))}
 .feldart{display:grid; justify-items:center; align-content:start; gap:4px; padding:10px 6px; border:1px solid var(--linie-2); border-radius:var(--r); background:var(--flaeche-2); color:var(--tinte); text-align:center; cursor:pointer}
@@ -811,6 +813,7 @@ const einst = new Proxy(basis, {
     if (typeof k !== "string") return t[k];
     const d = dok();
     if (k === "seite") return sicht + 1;
+    if (k === "einrasten") return einrasten;
     if (ZKEY[k]) { const l = zeile(); return !l ? "" : k === "ozFett" ? (l.gew || 400) >= 600 : k === "ozDeck" ? (l.deck === undefined ? 100 : l.deck) : k === "ozUnter" || k === "ozDurch" ? !!l[ZKEY[k]] : k === "ozGr" ? Math.round((l.gr || l.h * 0.95) * 2) / 2 : k === "ozSchrift" ? (origVon(l) ? ORIG : fontVon(l)) : k === "ozGew" ? l.gew || 400 : k === "ozFa" ? l.fa || "#111111" : k === "ozHg" ? l.hg || "#ffffff" : k === "ocrZeile" ? l.s : k === "ozAus" ? l.aus || (l.mitte ? "Mitte" : "Links") : k === "ozVaus" ? l.vaus || "Original" : l[ZKEY[k]] || (k === "ozKursiv" ? false : 0); }
     if (k.startsWith("ff:")) return formWert(k.slice(3));
     if (k in GEST) return d && d.gest[k] !== undefined ? d.gest[k] : GEST[k];
@@ -821,6 +824,7 @@ const einst = new Proxy(basis, {
   },
   set(t, k, v) {
     const d = dok(), o = ziel();
+    if (k === "einrasten") { setzeEinrasten(v); return true; }
     if (k === "seite") geheZu(v - 1);
     else if (ZKEY[k]) { const l = zeile(); if (l) { einmal(k); if (l.alt === undefined) l.alt = l.s;
       if (k === "ozFett") { l.gew = nahGew(l, v ? 700 : 400); l.gewFest = true; l.wg = null; }
@@ -1589,6 +1593,7 @@ function schiebe(o, dx, dy) { if (o.t === "stift") o.p = o.p.map(p => [r1(p[0] +
 const verhFest = o => o.verh !== undefined ? !!o.verh : o.t === "bild" || o.t === "stempel";
 const seitenGriffe = o => ["bild", "stempel", "schwarz", "link", "feld", "stift", "mark", "text"].includes(o.t) || (o.t === "form" && (o.fArt === "Rechteck" || o.fArt === "Ellipse"));
 const VERH_FELD = { id: "verh", name: "Seitenverhältnis halten", kurz: "Verhältnis", typ: "schalter" };
+const EINRASTEN_FELD = { id: "einrasten", name: "Einrasten an Hilfslinien", kurz: "Einrasten", typ: "schalter" };
 function skaliere(o, b, fx, fy, gleich) {
   if (gleich === undefined) gleich = verhFest(o);
   if (gleich && o.t !== "text") fx = fy = Math.max(fx, fy);
@@ -1625,6 +1630,7 @@ const wzGr = (t, w, h) => Math.min(120, Math.hypot(w, h) * 0.7 / (Math.max(3, t.
    ANPASSEN 2 · Das Tool
    ===================================================================== */
 Object.assign(SYMBOL, {
+  magnet: '<path d="M6 4v8a6 6 0 0 0 12 0V4"/><path d="M6 4h3v8a3 3 0 0 0 6 0V4h3"/><path d="M6 8h3M15 8h3"/>',
   text: '<path d="M5 6h14M12 6v13M9 19h6"/>',
   marker: '<path d="M4 20h16"/><path d="M7 16l1-4 8-8 3 3-8 8z"/>',
   seiten: '<rect x="8" y="3" width="11" height="14" rx="2"/><path d="M5 7v12a2 2 0 0 0 2 2h9"/>',
@@ -1867,7 +1873,7 @@ const zoomFeld = () => { const [min, max] = zoomGrenze(); return { ...STD.waehle
 function opt(id) {
   const d = dok();
   if (!d) return [];
-  if (id === "waehlen") return gew() ? objOpt(gew()) : d.seiten.length > 1 ? [zoomFeld(), { id: "seite", name: "Seite", typ: "zahl", min: 1, max: d.seiten.length, schritt: 1, einheit: "" }] : [zoomFeld()];
+  if (id === "waehlen") return gew() ? objOpt(gew()) : [zoomFeld(), ...(d.seiten.length > 1 ? [{ id: "seite", name: "Seite", typ: "zahl", min: 1, max: d.seiten.length, schritt: 1, einheit: "" }] : []), EINRASTEN_FELD];
   if (id === "seiten") return seitenOpt();
   if (id === "formular") return [...alleFelder().map(f => ({ id: "ff:" + f.n, name: f.n, typ: f.typ === "checkbox" ? "schalter" : f.typ === "liste" ? "auswahl" : "text", wahl: f.wahl })),
     ...(alleFelder().length ? [{ id: "flach", name: "Beim Speichern fest einbrennen", kurz: "Einbrennen", typ: "schalter" },
@@ -3478,7 +3484,8 @@ function svgSeite(d, s, n, w, h, z) {
   if (bereich && bereich.s === s.id) a += `<rect x="${Math.min(bereich.x, bereich.x + bereich.w)}" y="${Math.min(bereich.y, bereich.y + bereich.h)}" width="${Math.abs(bereich.w)}" height="${Math.abs(bereich.h)}" fill="rgba(124,106,247,.15)" stroke="#7c6af7" stroke-width="${2 / z}" stroke-dasharray="${6 / z} ${4 / z}"/>`;
   if (aktiv === "suche") treffer.forEach((t, k) => { if (t.s === s.id) a += `<rect x="${t.x}" y="${t.y}" width="${t.w}" height="${t.h * 1.25}" fill="${FARBE.Gelb}" fill-opacity=".5" style="mix-blend-mode:multiply"${k === trNr ? ' stroke="#7c6af7" stroke-width="1.5"' : ""}/>`; });
   const w0 = daten.wahl;
-  return a + s.obj.map((o, k) => svgObj(o, k, aktiv === "waehlen" && w0 && w0.s === s.id && w0.i === k, z)).join("");
+  return a + s.obj.map((o, k) => svgObj(o, k, aktiv === "waehlen" && w0 && w0.s === s.id && w0.i === k, z)).join("")
+    + (hilfslinien && hilfslinien.s === s.id ? `<g class="hilfslinien" pointer-events="none">${hilfslinien.l.map(([x1, y1, x2, y2]) => `<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="#ff2d95" stroke-width="${1.2 / z}"/>`).join("")}</g>` : "");
 }
 function maleObj(s) {
   const d = dok(), el = $("inhalt").querySelector('.seite[data-id="' + s.id + '"]');
@@ -3789,6 +3796,8 @@ flaeche.addEventListener("pointermove", e => {
     const l = zug.l, a = -(l.d || 0) * Math.PI / 180;
     if (!zug.gemerkt) { if (Math.hypot(dx, dy) < 2) return; merke(); zug.gemerkt = true; if (l.alt === undefined) l.alt = l.s; l.sicht = true; }
     l.dx = r1(zug.dx + dx * Math.cos(a) - dy * Math.sin(a)); l.dy = r1(zug.dy + dx * Math.sin(a) + dy * Math.cos(a));
+    if (!l.d) { bereiteRaster(zug); const x0 = l.x + l.dx, y0 = l.y + l.dy, bl = y0 + (l.b || l.h * 0.8); zug.rahmen = () => [x0, y0, l.w, l.h];
+      const [ex, ey] = rasteEin(zug, [x0, x0 + l.w / 2, x0 + l.w], [y0, bl], e.altKey); l.dx = r1(l.dx + ex); l.dy = r1(l.dy + ey); }
     if (l.R2 && l.pic2 && l.fein) { l.R2[0] += l.dx - (zug.lx === undefined ? zug.dx : zug.lx); l.R2[1] += l.dy - (zug.ly === undefined ? zug.dy : zug.ly); zug.lx = l.dx; zug.ly = l.dy; return maleObj(zug.p.s); }
     zug.lx = l.dx; zug.ly = l.dy; clearTimeout(planUhr); planUhr = setTimeout(() => feinZeile(zug ? zug.p.s : seiteVon(zeileWahl.s), l), 30); return;
   }
@@ -3802,14 +3811,24 @@ flaeche.addEventListener("pointermove", e => {
     o.dreh = w; zeigeDrehHilfe(zug, raster, w);
     return maleObj(zug.p.s);
   }
-  if (zug.art === "neu") { if (o.t === "stift") { const l = o.p[o.p.length - 1]; if (Math.hypot(q.x - l[0], q.y - l[1]) >= (o.ps || 0.5) * 0.75) o.p.push([r2(q.x), r2(q.y)]); } else { o.w = dx; o.h = dy; } }
+  if (zug.art === "neu") { if (o.t === "stift") { const l = o.p[o.p.length - 1]; if (Math.hypot(q.x - l[0], q.y - l[1]) >= (o.ps || 0.5) * 0.75) o.p.push([r2(q.x), r2(q.y)]); }
+    else {
+      bereiteRaster(zug);
+      if (!zug.start0) { zug.start0 = true; zug.rahmen = null; const [sx, sy] = rasteEin(zug, [o.x], [o.y], e.altKey); o.x += sx; o.y += sy; zug.p = Object.assign({}, zug.p, { x: o.x, y: o.y }); }
+      let ex_ = q.x, ey_ = q.y; zug.rahmen = () => [Math.min(o.x, ex_), Math.min(o.y, ey_), Math.abs(ex_ - o.x), Math.abs(ey_ - o.y)];
+      const [kx, ky] = o.t === "form" && o.fArt !== "Rechteck" && o.fArt !== "Ellipse" ? [0, 0] : rasteEin(zug, [q.x], [q.y], e.altKey);
+      ex_ += kx; ey_ += ky; o.w = ex_ - o.x; o.h = ey_ - o.y; } }
   else {
     if (!zug.gemerkt) { if (Math.hypot(dx, dy) < 2) return; merke(); zug.gemerkt = true; }
     Object.assign(o, JSON.parse(zug.start));
-    if (zug.art === "zieh") { schiebe(o, dx, dy); const b = box(o), [W_, H_] = mass(zug.p.s), in_ = (v, g, m) => Math.min(Math.max(v, Math.min(0, m - g)), Math.max(0, m - g)); schiebe(o, in_(b[0], b[2], W_) - b[0], in_(b[1], b[3], H_) - b[1]); }
+    if (zug.art === "zieh") { schiebe(o, dx, dy);
+      bereiteRaster(zug); { const r = rahmenVon(o); zug.rahmen = () => r; const [ex, ey] = rasteEin(zug, [r[0], r[0] + r[2] / 2, r[0] + r[2]], [r[1], r[1] + r[3] / 2, r[1] + r[3]], e.altKey); if (ex || ey) schiebe(o, ex, ey); }
+      const b = box(o), [W_, H_] = mass(zug.p.s), in_ = (v, g, m) => Math.min(Math.max(v, Math.min(0, m - g)), Math.max(0, m - g)); schiebe(o, in_(b[0], b[2], W_) - b[0], in_(b[1], b[3], H_) - b[1]); }
     else {
       const a = (o.dreh || 0) * Math.PI / 180, co = Math.cos(a), si = Math.sin(a), b0 = zug.b, ax = zug.achse;
-      const lx = ax === "y" ? 0 : dx * co + dy * si, ly = ax === "x" ? 0 : -dx * si + dy * co;
+      let lx = ax === "y" ? 0 : dx * co + dy * si, ly = ax === "x" ? 0 : -dx * si + dy * co;
+      if (!a && o.t !== "stift") { bereiteRaster(zug); zug.rahmen = () => [b0[0], b0[1], b0[2] + lx, b0[3] + ly];
+        const [ex, ey] = rasteEin(zug, ax === "y" ? [] : [b0[0] + b0[2] + lx], ax === "x" ? [] : [b0[1] + b0[3] + ly], e.altKey); lx += ex; ly += ey; }
       if (o.t === "text" && ax === "x") o.tBreite = Math.max(20, Math.round(b0[2] + lx));     /* Textrahmen breiter oder schmaler: der Text bricht um, die Schrift bleibt gleich groß */
       /* Ecke: wie eingestellt (Umschalt-Taste kehrt es um); Kante: immer frei */
       else skaliere(o, b0, b0[2] > 1 ? Math.max(0.1, (b0[2] + lx) / b0[2]) : 1, b0[3] > 1 ? Math.max(0.1, (b0[3] + ly) / b0[3]) : 1, !ax && (verhFest(o) ? !e.shiftKey : e.shiftKey));
@@ -3821,7 +3840,52 @@ flaeche.addEventListener("pointermove", e => {
   }
   maleObj(zug.p.s);
 });
+/* ---------- Einrasten an Hilfslinien ----------
+   Beim Verschieben, Aufziehen und Größe ändern rasten Kanten und Mitten an Kanten und Mitten anderer Objekte, an Textzeilen,
+   an Bildern der PDF und an Seitenrand und -mitte ein. Eine pinke Linie zeigt, woran. Alt-Taste beim Ziehen: frei. */
+let einrasten = true, hilfslinien = null;
+try { einrasten = localStorage.getItem("lx-einrasten") !== "aus"; } catch (e) {}
+function setzeEinrasten(v) {
+  einrasten = !!v; try { localStorage.setItem("lx-einrasten", einrasten ? "an" : "aus"); } catch (e) {}
+  const k = $("einrasten"); if (k) k.setAttribute("aria-pressed", String(einrasten));
+  melde(einrasten ? "Einrasten an: Kanten und Mitten rasten an Hilfslinien ein" : "Einrasten aus: frei verschieben");
+}
+function rahmenVon(o) {                    /* sichtbarer Rahmen, bei gedrehten Objekten der umschließende */
+  const b = box(o); if (!o.dreh) return b;
+  const a = o.dreh * Math.PI / 180, c = Math.cos(a), si = Math.sin(a), cx = b[0] + b[2] / 2, cy = b[1] + b[3] / 2;
+  const P = [[b[0], b[1]], [b[0] + b[2], b[1]], [b[0], b[1] + b[3]], [b[0] + b[2], b[1] + b[3]]].map(([x, y]) => [cx + (x - cx) * c - (y - cy) * si, cy + (x - cx) * si + (y - cy) * c]);
+  const xs = P.map(p => p[0]), ys = P.map(p => p[1]), x = Math.min(...xs), y = Math.min(...ys); return [x, y, Math.max(...xs) - x, Math.max(...ys) - y];
+}
+function rasterZiele(s, ohne) {            /* alle Linien, an denen etwas einrasten kann: senkrechte (xs) und waagrechte (ys), je mit ihrer Ausdehnung */
+  const [W, H] = mass(s), xs = [], ys = [], L = lager.get(s.q);
+  const add = (b, mitte) => { const [x, y, w, h] = b; if (!(w >= 0 && h >= 0)) return;
+    xs.push({ v: x, a: y, b: y + h }, { v: x + w, a: y, b: y + h }); ys.push({ v: y, a: x, b: x + w }, { v: y + h, a: x, b: x + w });
+    if (mitte) { xs.push({ v: x + w / 2, a: y, b: y + h }); ys.push({ v: y + h / 2, a: x, b: x + w }); } };
+  add([0, 0, W, H], true);
+  s.obj.forEach(o => { if (o !== ohne && o.t !== "notiz") add(rahmenVon(o), true); });
+  (s.ocr || []).forEach(l => { if (l === ohne || l.d) return; const x = l.x + (l.dx || 0), y = l.y + (l.dy || 0);
+    xs.push({ v: x, a: y, b: y + l.h }, { v: x + l.w, a: y, b: y + l.h }); ys.push({ v: y, a: x, b: x + l.w }, { v: y + (l.b || l.h * 0.8), a: x, b: x + l.w }); });   /* Text: Anfang, Ende, Oberkante und Grundlinie */
+  ((L && L.bild[s.i + "|" + s.dreh]) || []).forEach(b => { if (b.w > 2 && b.h > 2) add([b.x, b.y, b.w, b.h], false); });
+  return { xs, ys };
+}
+function rasteEin(z, kx, ky, roh) {        /* kx/ky: Lagen der beweglichen Kanten; liefert die Verschiebung, die am nächsten einrastet, und merkt die Linien */
+  hilfslinien = null;
+  if (!einrasten || roh || !z.ziele) return [0, 0];
+  const tol = 7 / (z.zoom || 1), beste = (F, Z) => { let b = null; for (const f of F) for (const L of Z) { const d = L.v - f; if (Math.abs(d) <= tol && (!b || Math.abs(d) < Math.abs(b) - 1e-6)) b = d; } return b; };
+  const dx = kx.length ? beste(kx, z.ziele.xs) : null, dy = ky.length ? beste(ky, z.ziele.ys) : null, lin = [];
+  const ra = z.rahmen ? z.rahmen() : null, r = ra ? [ra[0] + (dx || 0), ra[1] + (dy || 0), ra[2], ra[3]] : null, m = 3 / (z.zoom || 1);
+  if (dx !== null) z.ziele.xs.forEach(L => { if (kx.some(f => Math.abs(f + dx - L.v) < 0.01)) lin.push([L.v, Math.min(L.a, r ? r[1] : L.a) - m, L.v, Math.max(L.b, r ? r[1] + r[3] : L.b) + m]); });
+  if (dy !== null) z.ziele.ys.forEach(L => { if (ky.some(f => Math.abs(f + dy - L.v) < 0.01)) lin.push([Math.min(L.a, r ? r[0] : L.a) - m, L.v, Math.max(L.b, r ? r[0] + r[2] : L.b) + m, L.v]); });
+  hilfslinien = lin.length ? { s: z.p.s.id, l: lin.slice(0, 12) } : null;
+  return [dx || 0, dy || 0];
+}
+function bereiteRaster(z) {                 /* einmal je Zug: Ziele sammeln und Maßstab merken */
+  if (z.ziele || !z.p || !z.p.s) return;
+  z.ziele = rasterZiele(z.p.s, z.o);
+  z.zoom = (z.p.el && z.p.el.clientWidth || 1) / mass(z.p.s)[0];
+}
 function zugAus() {
+  if (hilfslinien) { hilfslinien = null; }
   if (!zug) return;
   const z = zug, o = z.o; zug = null; zugEnde = Date.now();
   if (z.art === "dreh") { zeigeDrehHilfe(null); if (z.gemerkt) melde("Gedreht · " + String(o.dreh).replace(".", ",") + "°"); return erneuere(); }
@@ -4042,7 +4106,7 @@ function blattAuswahl() {
     ...(zwischen ? [akt("Einfügen", "zwischen", einfuegenKnopf)] : []),
     ...(o ? [akt("Ganz nach vorn", "hoch", () => ebene(true)), akt("Ganz nach hinten", "runter", () => ebene(false))] : []),
     ...(drehbar ? [akt("Um 90° drehen", "dreh", drehe90)] : []),
-    ...(o && (KEYS[o.t] || []).includes("verh") && seitenGriffe(o) ? [VERH_FELD] : []),
+    ...(o && (KEYS[o.t] || []).includes("verh") && seitenGriffe(o) ? [VERH_FELD] : []), EINRASTEN_FELD,
     ...(o && o.t === "text" ? [akt("Textformat", "text", blattTextformat)] : l ? [akt("Textformat", "text", blattZeilenformat)] : []),
     ...bild.map(a => ({ ...a, name: a.name === "Bearbeiten" ? "Frei verschieben und drehen" : "Als Bild sichern" })),
     akt("Auswahl aufheben", "zu", () => { daten.wahl = null; zeileWahl = feldWahl = bildWahl = null; erneuere(); }),
@@ -4630,6 +4694,7 @@ function fuelleAufgaben(el) {
       ["notiz", "Kommentare", d ? (k => k.length ? k.length + " Kommentare, " + k.filter(e => !e.o.erledigt).length + " offen" : "Noch keine")(notizen()) : "", blattKommentare],
       ["vergleich", "Vergleichen", "Text zweier Dokumente Seite für Seite", blattVergleich]]],
     ["Mehr", [
+      ["magnet", "Einrasten an Hilfslinien", einrasten ? "An: Kanten und Mitten rasten ein. Beim Ziehen Alt halten = frei" : "Aus: alles lässt sich frei verschieben", () => { setzeEinrasten(!einrasten); baueSeiten(); }],
       ["stapel", "Stapel", "Gestaltung und Schutz auf viele PDFs anwenden", () => oeffne("Stapel", el => [hinweis("Wendet „Wasserzeichen und Seitenzahlen“ sowie „Metadaten und Skripte“ auf viele PDFs an und sichert sie zusammen als ZIP."), akt("PDFs wählen", "oeffnen", stapel)].forEach(o => el.append(feld(o)))), true],
       ["thema", "Darstellung", thema() === "dunkel" ? "Dunkel, zu Licht wechseln" : "Licht, zu Dunkel wechseln", () => { setzeThema(thema() === "dunkel" ? "licht" : "dunkel"); schliesse(); }, true],
       ["vollbild", "Vollbild", "", () => { const e = document.documentElement; schliesse(); document.fullscreenElement ? document.exitFullscreen() : e.requestFullscreen ? e.requestFullscreen() : melde("Hier nicht möglich"); }, true],
@@ -4669,6 +4734,7 @@ function blattHilfe() {
     "<b>Zeichnen:</b> Bei Marker, Stift, Form und Schwärzen zeichnet ein Finger; zwei Finger verschieben und vergrößern weiterhin.",
     "<b>OCR (Texterkennung):</b> „Aufgaben“, „OCR“: Die aktuelle Seite wird gleich gelesen. Gelesene Zeilen sind umrandet. Tippe eine an und schreibe unten neuen Text: Der alte Text wird aus dem Bild herausgerechnet, der neue in gemessener Schrift, Farbe und Schärfe eingesetzt. Schrift, Stärke, Farbe, Grund, Weichheit, Weite und Höhe stellst du daneben nach. „Kopieren“ nimmt den ganzen Text. Bei mehreren Spalten „Nur Bereich“ einschalten und eine Spalte aufziehen. „Fertig“ blendet alles wieder aus, der Text bleibt für Suche und Speichern erhalten.",
     "<b>Alles andere</b> steht unter „Aufgaben“: Seiten, Fotos zu PDF, OCR, Bilder herausholen, exportieren.",
+    "<b>Einrasten:</b> Beim Verschieben, Aufziehen und Größe ändern rasten Kanten und Mitten an anderen Objekten, Textzeilen, Bildern der PDF sowie an Seitenrand und Seitenmitte ein; eine pinke Hilfslinie zeigt, woran. An- und ausschalten mit dem Magnet oben neben „Rückgängig“ (auch unter „Aufgaben“, „Mehr“). Beim Ziehen die Alt-Taste halten verschiebt einmalig frei.",
     "<b>Linke Leiste am Rechner:</b> Am rechten Rand der Leiste ziehen ändert ihre Breite. Ab einer gewissen Breite stehen unter den Werkzeugen die Seiten; ziehe eine Seite an eine andere Stelle, um sie umzusortieren. Doppelklick auf den Rand schaltet zwischen schmal und breit um.",
     "<b>Kommentare:</b> Werkzeug „Notiz“, dann die Stelle antippen. Unter „Aufgaben“, „Kommentare“ trägst du deinen Namen ein, antwortest und hakst ab. Gespeichert werden echte PDF-Kommentare mit Name, Datum, Antworten und Status, die auch Acrobat, Foxit und Co. anzeigen. Kommentare, die schon in einer PDF stehen, erscheinen beim Öffnen.",
     "<b>Kopieren und Einfügen:</b> Strg+C kopiert, was gewählt ist (Objekt, Text, Bild), Strg+X schneidet es aus, Strg+V fügt es in die Mitte der Ansicht ein. Strg+V nimmt auch Bilder und Text aus anderen Programmen. Ohne Tastatur: „Einfügen“, „Zwischenablage“.",
@@ -4687,6 +4753,9 @@ const harmlos = e => e && (e.name === "RenderingCancelledException" || e.name ==
 addEventListener("unhandledrejection", e => { if (harmlos(e.reason)) { e.preventDefault(); return; } fehler("Unerwartet", e.reason); });
 
 /* ---------- Start ---------- */
+{ const k = document.createElement("button"); k.className = "ikon"; k.id = "einrasten"; k.type = "button"; k.innerHTML = sym("magnet");    /* Einrasten an/aus direkt im Kopf */
+  k.setAttribute("aria-label", "Einrasten an Hilfslinien"); k.title = "Einrasten an Hilfslinien (beim Ziehen Alt halten: frei)"; k.setAttribute("aria-pressed", String(einrasten));
+  k.addEventListener("click", () => { setzeEinrasten(!einrasten); baueLeiste(); baueSeiten(); }); $("zurueck").before(k); }
 $("zurueck").innerHTML = sym("zurueck"); $("vor").innerHTML = sym("vor"); $("blatt-zu").innerHTML = sym("zu");
 $("zurueck").addEventListener("click", zurueck);
 $("vor").addEventListener("click", wiederhole);
