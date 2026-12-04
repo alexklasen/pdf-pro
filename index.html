@@ -384,10 +384,12 @@ details.lizenz pre{white-space:pre-wrap; overflow-wrap:anywhere; font:11px/1.45 
 .tab[aria-current="true"] .t-n{color:var(--akzent-2)}
 .reiter > .ikon{flex:none; width:var(--tap); height:auto; min-height:var(--tap)}
 /* Seitenübersicht: größer, skalierbar, Bild springt zur Seite, Knopf darunter wählt aus */
-.raster{grid-template-columns:repeat(auto-fill,minmax(min(var(--kachel,150px),100%),1fr)); user-select:none; -webkit-user-select:none; touch-action:pan-y}
+/* Zeilen nach voller Kachelhöhe: auto-Zeilen rechnen prozentual breite Vorschaubilder als 0 hoch, dann überlappen die Kacheln und verdecken die Auswahlknöpfe */
+.raster{grid-template-columns:repeat(auto-fill,minmax(min(var(--kachel,150px),100%),1fr)); grid-auto-rows:max-content; user-select:none; -webkit-user-select:none; touch-action:pan-y}
 .kachel{display:grid; gap:var(--a2); align-content:start; padding:var(--a2); border:1px solid var(--linie); border-radius:var(--r); background:none; min-height:0}
 .kachel[data-an]{background:var(--akzent-hauch); border-color:var(--akzent)}
-.k-bild{display:grid; justify-items:center; padding:0; border:0; background:none}
+.k-bild{display:grid; justify-items:center; justify-self:stretch; width:100%; min-width:0; padding:0; border:0; background:none}
+.k-wahl{justify-self:stretch}
 .k-bild canvas{width:100%; max-width:100%; height:auto; background:var(--papier); border:1px solid var(--linie); pointer-events:none}
 .k-wahl{display:flex; align-items:center; justify-content:center; gap:var(--a2); min-height:var(--tap); border:1px solid var(--linie-2); border-radius:var(--r); background:none; color:var(--tinte-2); font:600 15px var(--font-ui)}
 .k-wahl i{width:18px; height:18px; border:2px solid var(--linie-2); border-radius:50%}
@@ -1927,7 +1929,7 @@ function seitenOpt() {
     akt("Nach vorn", "hoch", ruecke(-1), true),
     akt("Nach hinten", "runter", ruecke(1), true),
     akt("Duplizieren", "seiten", mit(w => { merke(); w.forEach(s => d.seiten.splice(d.seiten.indexOf(s) + 1, 0, { ...JSON.parse(JSON.stringify(s)), id: neueId("s") })); melde("Dupliziert"); })),
-    akt("Löschen", "loeschen", mit(w => { if (w.length === d.seiten.length) return melde("Eine Seite muss bleiben"); merke(); d.seiten = d.seiten.filter(s => !w.includes(s)); daten.auswahl = []; daten.wahl = null; melde(w.length + " Seiten gelöscht"); }), false, true),
+    akt("Löschen", "loeschen", mit(w => { if (w.length === d.seiten.length) return melde("Eine Seite muss bleiben"); merke(); d.seiten = d.seiten.filter(s => !w.includes(s)); daten.auswahl = []; daten.wahl = null; melde(w.length === 1 ? "Seite gelöscht" : w.length + " Seiten gelöscht"); }), false, true),
     akt("Leere Seite einfügen", "plus", async () => {
       const i = ende(), [w, h] = mass(d.seiten[i - 1]), pdf = await PDFLib.PDFDocument.create(); pdf.addPage([w, h]);
       const q = await nimmPdf(await pdf.save(), "Leer.pdf"); merke(); d.seiten.splice(i, 0, neuSeite(q, 0)); erneuere(); melde("Seite eingefügt"); }),
