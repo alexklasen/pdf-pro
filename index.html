@@ -1183,7 +1183,8 @@ function neuDok(q, name) {
   return { id: neueId("d"), name, seiten, lesez: L.lesez.map(l => ({ t: l.t, s: seiten[l.i] ? seiten[l.i].id : "" })), gest: { ...GEST }, form: {} };
 }
 let stoerung = "";
-function fehler(wo, e) { console.error(e); stoerung = wo + ": " + (e && e.message || e); $("meldung").classList.remove("an"); zeichne(); }
+function fehlerOrt(e) { const m = String(e && e.stack || "").match(/(?:at\s+(?:async\s+)?|^)([A-Za-zÄÖÜäöüß_$][\w$äöüÄÖÜß.]*)\s*(?:\(|@)/m); return m && !/^(Error|TypeError|eval|Object|Array|Promise)$/.test(m[1]) ? " (" + m[1].replace(/^.*\./, "") + ")" : ""; }
+function fehler(wo, e) { console.error(e); stoerung = wo + ": " + (e && e.message || e) + (wo === "Unerwartet" ? fehlerOrt(e) : ""); $("meldung").classList.remove("an"); zeichne(); }
 let arbeitet = "";                       /* lange Vorgänge laufen nie doppelt (Doppelklick auf Speichern, zweimal „Alle Seiten lesen“ …) */
 async function exklusiv(name, fn) {
   if (arbeitet) { melde("Bitte warten, " + arbeitet.replace(/ …$/, "") + " läuft noch"); return; }
@@ -4614,7 +4615,7 @@ function schienenGriff(S) {               /* der Griff bleibt bestehen, auch wen
   g.addEventListener("keydown", e => { const d = e.key === "ArrowLeft" ? -16 : e.key === "ArrowRight" ? 16 : 0; if (d) { e.preventDefault(); setzeSchiene(schieneB + d, true); } });
   S.append(g);
 }
-function seitenStreifen(d) {               /* Seiten in der breiten Leiste: antippen springt hin, ziehen sortiert um */
+function schienenSeiten(d) {               /* Seiten in der breiten Leiste: antippen springt hin, ziehen sortiert um */
   const box = document.createElement("div"), kopf = document.createElement("p"), R = document.createElement("div");
   box.className = "schiene-seiten"; kopf.className = "label"; kopf.textContent = "Seiten · " + d.seiten.length; R.className = "seitenliste";
   d.seiten.forEach((s, n) => {
@@ -4671,7 +4672,7 @@ function baueSeiten() {                /* breite Bildschirme: Werkzeuge links un
       titel("Extras"), ...EXTRAS.map(w).filter(Boolean).map(([id, name]) => knopf(id, name, aktiv === id, () => starte(id))));
     const oben = (I.querySelector(".seitenliste") || {}).scrollTop || 0;
     I.innerHTML = ""; I.append(W);
-    if (breit && d) { I.append(seitenStreifen(d)); I.querySelector(".seitenliste").scrollTop = oben; miniSicht = -1; markiereMini(); }
+    if (breit && d) { I.append(schienenSeiten(d)); I.querySelector(".seitenliste").scrollTop = oben; miniSicht = -1; markiereMini(); }
   }
   if (T.offsetParent !== null) { const oben = T.scrollTop; T.innerHTML = ""; fuelleAufgaben(T); T.scrollTop = oben; }
 }
@@ -4830,6 +4831,7 @@ function zeigeSeitenwahl() {          /* Tipp auf „Seite 2 / 9“: schnell zu 
 /* Was sonst still verloren ginge (Fehler in Aktionen ohne eigenes catch), wird sichtbar gemeldet */
 const harmlos = e => e && (e.name === "RenderingCancelledException" || e.name === "AbortError" || /destroyed|cancel/i.test(e.message || ""));
 addEventListener("unhandledrejection", e => { if (harmlos(e.reason)) { e.preventDefault(); return; } fehler("Unerwartet", e.reason); });
+addEventListener("error", e => { if (!e.error || harmlos(e.error) || (e.filename && e.filename.split("#")[0] !== location.href.split("#")[0])) return; fehler("Unerwartet", e.error); });   /* auch Fehler in Klicks und Tasten, nicht nur in async-Abläufen; fremde Skripte (Erweiterungen) bleiben außen vor */
 
 /* ---------- Start ---------- */
 { const k = document.createElement("button"); k.className = "ikon"; k.id = "einrasten"; k.type = "button"; k.innerHTML = sym("magnet");    /* Einrasten an/aus direkt im Kopf */
