@@ -218,6 +218,9 @@ html,body{position:fixed; inset:0; overflow:hidden; overscroll-behavior:none; to
 .u-titel b{font-size:14px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis}
 .u-titel span{font:500 12px/1.3 var(--font-ui); color:var(--akzent-2); white-space:nowrap; overflow:hidden; text-overflow:ellipsis}
 .streifen{flex:1; min-width:0; display:flex; gap:var(--a2); overflow-x:auto; scrollbar-width:none; overscroll-behavior:contain; touch-action:pan-x}
+.streifen.rechts{-webkit-mask-image:linear-gradient(to right,#000 calc(100% - 44px),transparent); mask-image:linear-gradient(to right,#000 calc(100% - 44px),transparent)}
+.streifen.links{-webkit-mask-image:linear-gradient(to left,#000 calc(100% - 44px),transparent); mask-image:linear-gradient(to left,#000 calc(100% - 44px),transparent)}
+.streifen.links.rechts{-webkit-mask-image:linear-gradient(to right,transparent,#000 44px,#000 calc(100% - 44px),transparent); mask-image:linear-gradient(to right,transparent,#000 44px,#000 calc(100% - 44px),transparent)}
 .streifen::-webkit-scrollbar{display:none}
 .chip{flex:none; min-width:var(--tap); min-height:50px; display:grid; align-content:center; justify-items:center; gap:1px; padding:0 var(--a3); border:1px solid var(--linie-2); border-radius:var(--r); background:transparent; color:var(--tinte); font-size:14px; font-weight:600; white-space:nowrap; transition:all .15s}
 .chip small{font-size:12px; font-weight:600; color:var(--tinte-2)}
@@ -277,6 +280,9 @@ body[aria-busy="true"] .kopf .haupt{opacity:.6; cursor:progress}
 .griff-flaeche{fill:transparent; cursor:nwse-resize; touch-action:none}
 .griff.seite-x, .griff-flaeche.seite-x{cursor:ew-resize}
 .notiz.erledigt{opacity:.55}
+.feld.abschnitt{margin-top:var(--a3); padding-top:var(--a3); border-top:1px solid var(--linie)}
+.feld.abschnitt:first-child{margin-top:0; padding-top:0; border-top:0}
+.feld.abschnitt > .label{font-size:13px; color:var(--akzent-2); letter-spacing:.06em}
 details.lizenz{border-bottom:1px solid var(--linie); padding:8px 2px}
 details.lizenz summary{cursor:pointer; display:grid; gap:2px; list-style:none}
 details.lizenz summary::-webkit-details-marker{display:none}
@@ -803,7 +809,10 @@ function blattOptionen() { if (aktiv === "signatur") return blattSignatur(); if 
    ===================================================================== */
 const daten = { docs: [], akt: 0, wahl: null, auswahl: [] };
 const lager = new Map(), bilder = new Map(), zukunft = [];
-const GEST = { wz: "", kopf: "", fuss: "", nummer: false, nummerOrt: "Unten rechts", bates: "", tonung: "Ohne", ohneMeta: false, ohneSkript: false, flach: false };
+const GEST = { wz: "", kopf: "", fuss: "", nummer: false, nummerOrt: "Unten rechts", bates: "", tonung: "Ohne", ohneMeta: false, ohneSkript: false, flach: false,
+  wzAnord: "Je A4-Fläche", wzWinkel: "Schräg", wzGr: 100, wzDeck: 30, wzFa: "Grau",
+  kopfL: "", kopfR: "", fussL: "", fussR: "", kfGr: 9, kfFa: "Grau", kfRand: 7, kfOhne1: false, nummerArt: "1 / 9", nummerStart: 1 };
+const SGKEY = { sgArt: "art", sgKopfL: "kopfL", sgKopf: "kopf", sgKopfR: "kopfR", sgFussL: "fussL", sgFuss: "fuss", sgFussR: "fussR", sgNr: "nr", sgWz: "wz" };   /* Gestaltung nur für einzelne Seiten */
 const basis = {
   zoom: 100, seite: 1, such: "", txt: "", dreh: 0, url: "", name: "", antw: "", format: "", nFa: "Gelb", erledigt: false, autor: "", kAntwort: "", lzTitel: "", sigText: "", sig: "",
   tBreite: 0, tAus: "Links", tGr: 14, tFa: "Schwarz", tSchrift: "Helvetica", tFett: false, tGrund: false,
@@ -823,6 +832,7 @@ const einst = new Proxy(basis, {
     if (k === "einrasten") return einrasten;
     if (ZKEY[k]) { const l = zeile(); return !l ? "" : k === "ozFett" ? (l.gew || 400) >= 600 : k === "ozDeck" ? (l.deck === undefined ? 100 : l.deck) : k === "ozUnter" || k === "ozDurch" ? !!l[ZKEY[k]] : k === "ozGr" ? Math.round((l.gr || l.h * 0.95) * 2) / 2 : k === "ozSchrift" ? (origVon(l) ? ORIG : fontVon(l)) : k === "ozGew" ? l.gew || 400 : k === "ozFa" ? l.fa || "#111111" : k === "ozHg" ? l.hg || "#ffffff" : k === "ocrZeile" ? l.s : k === "ozAus" ? l.aus || (l.mitte ? "Mitte" : "Links") : k === "ozVaus" ? l.vaus || "Original" : l[ZKEY[k]] || (k === "ozKursiv" ? false : 0); }
     if (k.startsWith("ff:")) return formWert(k.slice(3));
+    if (SGKEY[k]) { const s = einzelSeiten()[0], v = s && s.gest ? s.gest[SGKEY[k]] : undefined; return k === "sgArt" ? v || "Wie überall" : k === "sgNr" || k === "sgWz" ? v !== false : v || ""; }
     if (k in GEST) return d && d.gest[k] !== undefined ? d.gest[k] : GEST[k];
     const o = ziel();
     if (o && k === "verh") return verhFest(o);
@@ -846,6 +856,10 @@ const einst = new Proxy(basis, {
       if (k === "ozSchrift" && FONT[v]) { const g = FONT[v].gew; l.gew = g.reduce((a, b) => Math.abs(b - (l.gew || 400)) < Math.abs(a - (l.gew || 400)) ? b : a); }
       planeZeile(); } }
     else if (k.startsWith("ff:")) { einmal(k); d.form[k.slice(3)] = v; }
+    else if (SGKEY[k]) { if (d) { einmal(k); einzelSeiten().forEach(s => { const g = s.gest || (s.gest = {});
+        if (k === "sgArt" && v === "Eigene") ["kopfL", "kopf", "kopfR", "fussL", "fuss", "fussR"].forEach(x => { if (g[x] === undefined) g[x] = d.gest[x] || ""; });   /* eigene Zeilen starten mit dem, was überall steht */
+        g[SGKEY[k]] = v; });
+      if (k === "sgArt" && !$("blatt").hidden && $("blatt-titel").textContent === "Gestalten") { const i = $("blatt-inhalt"), y = i.scrollTop; blattGestalten(); i.scrollTop = y; } } }
     else if (k in GEST) { if (d) { einmal(k); d.gest[k] = v; } }
     else if (o && (k in o || (KEYS[o.t] || []).includes(k))) { einmal(k); o[k] = v; if (k === "tHg") delete o.tGrund; if (!FLUECHTIG.includes(k)) t[k] = v;
       if (o.t === "notiz" && k === "txt") { o.mzeit = Date.now(); o.geaendert = true; } }
@@ -855,6 +869,8 @@ const einst = new Proxy(basis, {
 });
 
 /* ---------- Kleine Helfer ---------- */
+const VERSION = "30";             /* sichtbar unter Aufgaben → Mehr → Hilfe */
+console.info("PDF-Editor Version " + VERSION);
 const dok = () => daten.docs[daten.akt];
 const seiteVon = id => { const d = dok(); return d && d.seiten.find(s => s.id === id); };
 const gew = () => { const w = daten.wahl, s = w && seiteVon(w.s); return s ? s.obj[w.i] || null : null; };
@@ -1637,6 +1653,42 @@ function sichereUrl(roh) {               /* Link-Adresse prüfen: erlaubt sind h
   } catch (e) { return ""; }
 }
 const wzGr = (t, w, h) => Math.min(120, Math.hypot(w, h) * 0.7 / (Math.max(3, t.length) * 0.6));
+const WZ_FARBE = { Grau: "#80808c", Rot: "#dc2626", Blau: "#2563eb", Schwarz: "#111111" }, KF_FARBE = { Grau: "#404047", Schwarz: "#111111", Blau: "#1d4ed8", Rot: "#b91c1c" };
+function wzFelder(w, h, art) {           /* Wasserzeichen-Felder: je A4-Fläche eins (A3 zwei, A2 vier, A0 sechzehn), „Dicht“ je A6-Fläche */
+  if (art === "Einmal") return [[w / 2, h / 2, w, h]];
+  const A = art === "Dicht" ? [297.6, 420.9] : [595.3, 841.9];
+  let best = null;
+  for (const [cw, ch] of [A, [A[1], A[0]]]) {
+    const nx = Math.max(1, Math.round(w / cw)), ny = Math.max(1, Math.round(h / ch)), fw = w / nx, fh = h / ny;
+    const f = Math.abs(Math.log(fw / fh / (cw / ch))) + Math.abs(Math.log(fw * fh / (cw * ch)));      /* Form und Fläche möglichst wie das Vorbild */
+    if (!best || f < best.f - 1e-9) best = { nx, ny, f };
+  }
+  const aus = [];
+  for (let j = 0; j < best.ny; j++) for (let i = 0; i < best.nx; i++) aus.push([(i + 0.5) * w / best.nx, (j + 0.5) * h / best.ny, w / best.nx, h / best.ny]);
+  return aus.slice(0, 400);
+}
+function gestaltung(d, s, n, w, h) {     /* was „Gestalten“ auf eine Seite legt, in Ansichtskoordinaten (y nach unten); Vorschau und PDF nutzen dasselbe */
+  const G = k => d.gest[k] !== undefined ? d.gest[k] : GEST[k], p = s.gest || {}, aus = { ton: G("tonung") !== "Ohne" ? TON[G("tonung")] || "" : "", wz: [], zeilen: [] };
+  const start = Number.isFinite(Number(G("nummerStart"))) ? Math.round(Number(G("nummerStart"))) : 1, nr = n + start, alle = d.seiten.length + start - 1, jetzt = new Date();
+  const datum = String(jetzt.getDate()).padStart(2, "0") + "." + String(jetzt.getMonth() + 1).padStart(2, "0") + "." + jetzt.getFullYear();
+  const fuelle = t => String(t || "").replace(/\{\s*(seite|seiten|datum|datei)\s*\}/gi, (_, k) => String({ seite: nr, seiten: alle, datum, datei: stamm(d.name) }[k.toLowerCase()]));
+  const wz = String(G("wz") || "").trim();
+  if (wz && p.wz !== false) {
+    const schraeg = G("wzWinkel") !== "Waagerecht", fa = WZ_FARBE[G("wzFa")] || WZ_FARBE.Grau, deck = Math.min(1, Math.max(0.03, (Number(G("wzDeck")) || 30) / 100)), f = Math.max(0.2, (Number(G("wzGr")) || 100) / 100), t = fuelle(wz);
+    wzFelder(w, h, G("wzAnord")).forEach(([x, y, cw, ch]) => aus.wz.push({ t, x, y, a: schraeg ? 45 : 0, fa, deck,
+      gr: Math.max(4, (schraeg ? wzGr(t, cw, ch) : Math.min(120, cw * 0.8 / (Math.max(3, t.length) * 0.6))) * f) }));
+  }
+  const erste = n === 0 && G("kfOhne1"), art = p.art || "Wie überall", gr = Math.min(48, Math.max(4, Number(G("kfGr")) || 9)), rand = Math.max(1, Number(G("kfRand")) || 7) * MM, platz = {};
+  const setze = (o, wo, t) => { t = String(t || "").trim(); if (!t) return; const k = o + wo; platz[k] = platz[k] ? platz[k] + "   ·   " + t : t; };
+  const zeilenAn = art === "Eigene" || (art !== "Keine" && !erste), q = art === "Eigene" ? k => p[k] : G;
+  if (zeilenAn) [["kopfL", "o", -1], ["kopf", "o", 0], ["kopfR", "o", 1], ["fussL", "u", -1], ["fuss", "u", 0], ["fussR", "u", 1]].forEach(([k, o, wo]) => setze(o, wo, fuelle(q(k))));
+  if (G("nummer") && p.nr !== false && !erste) { const o = G("nummerOrt") || "Unten rechts", a = G("nummerArt");
+    setze(o.startsWith("Oben") ? "o" : "u", o.endsWith("links") ? -1 : o.endsWith("rechts") ? 1 : 0, a === "Seite 1 von 9" ? "Seite " + nr + " von " + alle : a === "1" ? String(nr) : a === "– 1 –" ? "– " + nr + " –" : nr + " / " + alle); }
+  if (G("bates")) setze("u", -1, G("bates") + String(n + 1).padStart(6, "0"));
+  const fa = KF_FARBE[G("kfFa")] || KF_FARBE.Grau, mx = rand + 8;
+  Object.keys(platz).forEach(k => { const wo = Number(k.slice(1)); aus.zeilen.push({ t: platz[k], wo, gr, fa, x: wo < 0 ? mx : wo > 0 ? w - mx : w / 2, y: k[0] === "o" ? rand + gr * 0.75 : h - rand - gr * 0.25 }); });
+  return aus;
+}
 
 /* =====================================================================
    ANPASSEN 2 · Das Tool
@@ -1925,11 +1977,11 @@ function seitenOpt() {
   const ende = () => { const w = wahl(); return w.length ? d.seiten.indexOf(w[w.length - 1]) + 1 : d.seiten.length; };
   return [
     akt(alle ? "Keine" : "Alle", "zeiger", () => { daten.auswahl = alle ? [] : d.seiten.map(s => s.id); erneuere(); }, true),
+    akt("Löschen", "loeschen", mit(w => { if (w.length === d.seiten.length) return melde(d.seiten.length === 1 ? "Die einzige Seite bleibt. Ganzes Dokument: ✕ am Reiter oben" : "Eine Seite muss bleiben"); merke(); d.seiten = d.seiten.filter(s => !w.includes(s)); daten.auswahl = []; daten.wahl = null; melde(w.length === 1 ? "Seite gelöscht" : w.length + " Seiten gelöscht"); }), false, true),
     akt("Drehen", "dreh", mit(w => { merke(); w.forEach(s => { const H = mass(s)[1]; s.obj.forEach(o => dreheObj(o, H)); s.dreh = (s.dreh + 90) % 360; delete s.ocr; }); }), true),
     akt("Nach vorn", "hoch", ruecke(-1), true),
     akt("Nach hinten", "runter", ruecke(1), true),
     akt("Duplizieren", "seiten", mit(w => { merke(); w.forEach(s => d.seiten.splice(d.seiten.indexOf(s) + 1, 0, { ...JSON.parse(JSON.stringify(s)), id: neueId("s") })); melde("Dupliziert"); })),
-    akt("Löschen", "loeschen", mit(w => { if (w.length === d.seiten.length) return melde("Eine Seite muss bleiben"); merke(); d.seiten = d.seiten.filter(s => !w.includes(s)); daten.auswahl = []; daten.wahl = null; melde(w.length === 1 ? "Seite gelöscht" : w.length + " Seiten gelöscht"); }), false, true),
     akt("Leere Seite einfügen", "plus", async () => {
       const i = ende(), [w, h] = mass(d.seiten[i - 1]), pdf = await PDFLib.PDFDocument.create(); pdf.addPage([w, h]);
       const q = await nimmPdf(await pdf.save(), "Leer.pdf"); merke(); d.seiten.splice(i, 0, neuSeite(q, 0)); erneuere(); melde("Seite eingefügt"); }),
@@ -1941,7 +1993,8 @@ function seitenOpt() {
       merke(); const grenzen = [0, ...schnitt, d.seiten.length], teile = [];
       for (let k = 0; k < grenzen.length - 1; k++) teile.push(kopie(d, d.seiten.slice(grenzen[k], grenzen[k + 1]), stamm(d.name) + " (Teil " + (k + 1) + ").pdf"));
       daten.docs.splice(daten.akt, 1, ...teile); daten.auswahl = []; sicht = 0; melde(teile.length + " Teile, siehe Dokumente"); })),
-    akt("Skalieren und zuschneiden", "rahmen", blattSkalieren)
+    akt("Skalieren und zuschneiden", "rahmen", blattSkalieren),
+    akt("Kopf, Fuß, Wasserzeichen", "gestalten", blattGestalten)
   ];
 }
 async function backe(s, W_, H_, dx, dy, sk, cache) {      /* Seite in ein neues Blatt einbetten: neue Größe, Rand, Zuschnitt. cache: schon geladene Quellen */
@@ -2074,7 +2127,8 @@ async function male(pdf, page, d, s, n) {
   const { rgb, degrees, StandardFonts, BlendMode, LineCapStyle, PDFString, PDFHexString, pushGraphicsState, popGraphicsState, concatTransformationMatrix } = PDFLib;
   const g = d.gest;
   if (s.komm) entferneKommentare(pdf, page, s);   /* auch wenn auf der Seite sonst nichts mehr liegt */
-  if (!s.obj.length && !(s.ocr && s.ocr.length) && !g.wz && !g.kopf && !g.fuss && !g.nummer && !g.bates && g.tonung === "Ohne") return;
+  const GS = gestaltung(d, s, n, ...mass(s));
+  if (!s.obj.length && !(s.ocr && s.ocr.length) && !GS.ton && !GS.wz.length && !GS.zeilen.length) return;
   const [vw, vh] = mass(s), b = page.getCropBox(), R = ((page.getRotation().angle % 360) + 360) % 360;
   /* M bildet die Ansicht (Ursprung unten links, y nach oben) auf den PDF-Raum der gedrehten Seite ab */
   const M = R === 90 ? [0, 1, -1, 0, b.x + b.width, b.y] : R === 180 ? [-1, 0, 0, -1, b.x + b.width, b.y + b.height] : R === 270 ? [0, -1, 1, 0, b.x, b.y + b.height] : [1, 0, 0, 1, b.x, b.y];
@@ -2109,16 +2163,12 @@ async function male(pdf, page, d, s, n) {
   }
   const annot = o => page.node.addAnnot(pdf.context.register(pdf.context.obj(o)));
   page.pushOperators(pushGraphicsState(), concatTransformationMatrix(...M));
-  if (g.tonung !== "Ohne") page.drawRectangle({ x: 0, y: 0, width: vw, height: vh, color: farbe(TON[g.tonung]), blendMode: BlendMode.Multiply });
-  if (g.wz) {
-    const t = rein(hb, g.wz), gr = wzGr(g.wz, vw, vh), tw = hb.widthOfTextAtSize(t, gr), k = Math.SQRT1_2;
-    page.drawText(t, { x: vw / 2 - (tw / 2 - gr * 0.35) * k, y: vh / 2 - (tw / 2 + gr * 0.35) * k, size: gr, font: hb, color: rgb(0.5, 0.5, 0.55), opacity: 0.3, rotate: degrees(45) });
-  }
-  const zeile = (t, y, wo) => { t = rein(hv, t); const tw = hv.widthOfTextAtSize(t, 9); page.drawText(t, { x: wo < 0 ? 28 : wo > 0 ? vw - 28 - tw : (vw - tw) / 2, y: Y(y), size: 9, font: hv, color: grau }); };
-  if (g.kopf) zeile(g.kopf, 28, 0);
-  if (g.fuss) zeile(g.fuss, vh - 20, 0);
-  if (g.nummer) { const o = g.nummerOrt || "Unten rechts"; zeile((n + 1) + " / " + d.seiten.length, o.startsWith("Oben") ? 28 : vh - 20, o.endsWith("links") ? -1 : o.endsWith("rechts") ? 1 : 0); }
-  if (g.bates) zeile(g.bates + String(n + 1).padStart(6, "0"), vh - 20, -1);
+  if (GS.ton) page.drawRectangle({ x: 0, y: 0, width: vw, height: vh, color: farbe(GS.ton), blendMode: BlendMode.Multiply });
+  GS.wz.forEach(z => {                   /* um den Mittelpunkt gedreht: Grundlinie so verschieben, dass die Textmitte auf (x, y) liegt */
+    const t = rein(hb, z.t), tw = hb.widthOfTextAtSize(t, z.gr), r = z.a * Math.PI / 180, ox = Math.cos(r) * tw / 2 - Math.sin(r) * z.gr * 0.35, oy = Math.sin(r) * tw / 2 + Math.cos(r) * z.gr * 0.35;
+    page.drawText(t, { x: z.x - ox, y: Y(z.y) - oy, size: z.gr, font: hb, color: farbe(z.fa), opacity: z.deck, rotate: degrees(z.a) });
+  });
+  GS.zeilen.forEach(z => { const t = rein(hv, z.t), tw = hv.widthOfTextAtSize(t, z.gr); page.drawText(t, { x: z.wo < 0 ? z.x : z.wo > 0 ? z.x - tw : z.x - tw / 2, y: Y(z.y), size: z.gr, font: hv, color: farbe(z.fa) }); });
   const schwarz = s.obj.filter(o => o.t === "schwarz").map(box);
   for (const l of s.ocr || []) for (const id of [l.pic, l.pic2]) if (l.sicht && id && bilder.get(id) && !B[id]) B[id] = await pdf.embedPng(bilder.get(id));
   pdf.__png = () => null;
@@ -2585,6 +2635,47 @@ function blattKommentar(o) {               /* ein Kommentar mit allen Antworten;
       feld(akt("Alle Kommentare", "notiz", blattKommentare, true)),
       feld(akt("Kommentar löschen", "loeschen", () => { merke(); e.s.obj.splice(e.s.obj.indexOf(o), 1); daten.wahl = null; erneuere(); schliesse(); melde("Kommentar gelöscht"); }, true, true)));
   });
+}
+const abschnitt = (t, text) => ({ typ: "eigen", baue: el => { el.className = "feld abschnitt"; const h = document.createElement("p"); h.className = "label"; h.textContent = t; el.append(h);
+  if (text) { const p = document.createElement("p"); p.className = "text"; p.textContent = text; el.append(p); } } });
+function einzelSeiten() {                /* „nur diese Seite“: die in der Seiten-Ansicht gewählten, sonst die gerade sichtbare */
+  const d = dok(); if (!d) return [];
+  const w = d.seiten.filter(s => daten.auswahl.includes(s.id));
+  return w.length ? w : [d.seiten[Math.max(0, Math.min(sicht, d.seiten.length - 1))]];
+}
+function blattGestalten() {
+  const d = dok(); if (!d) return melde("Erst Dokument öffnen");
+  const E = einzelSeiten(), viele = E.length > 1, wer = viele ? E.length + " gewählte Seiten" : "Seite " + (d.seiten.indexOf(E[0]) + 1), hier = viele ? "diesen Seiten" : "dieser Seite";
+  const zeilen = (vor, platz) => [["L", "links"], ["", "Mitte"], ["R", "rechts"]].flatMap(([e, n]) => [["Kopf", "kopf"], ["Fuß", "fuss"]].map(([N, k]) => ({ id: vor + (vor ? k[0].toUpperCase() + k.slice(1) : k) + e, name: N + "zeile " + n, typ: "text", platz: platz[k + e] || "" })))
+    .sort((a, b) => (a.name.startsWith("Fuß") - b.name.startsWith("Fuß")));
+  const platz = { kopfR: "z. B. {datum}", fussR: "z. B. Seite {seite} von {seiten}", kopfL: "z. B. {datei}" };
+  const einzeln = [abschnitt("Nur für " + wer, "Hier darf etwas anderes stehen als im übrigen Dokument. Mehrere Seiten wählst du in der Seiten-Ansicht aus."),
+    { id: "sgArt", name: "Kopf- und Fußzeile auf " + hier, typ: "auswahl", wahl: ["Wie überall", "Eigene", "Keine"] },
+    ...(einst.sgArt === "Eigene" ? zeilen("sg", {}) : []),
+    { id: "sgNr", name: "Seitenzahl auf " + hier, typ: "schalter" }, { id: "sgWz", name: "Wasserzeichen auf " + hier, typ: "schalter" }];
+  const alle = [
+    abschnitt("Wasserzeichen", "Auf großen Seiten erscheint es je A4-Fläche einmal: A3 zweimal, A2 viermal, A0 sechzehnmal."),
+    { id: "wz", name: "Text", typ: "text", platz: "z. B. Entwurf" },
+    { id: "wzAnord", name: "Wiederholen", typ: "auswahl", wahl: ["Je A4-Fläche", "Einmal", "Dicht"] },
+    { id: "wzWinkel", name: "Richtung", typ: "auswahl", wahl: ["Schräg", "Waagerecht"] },
+    { id: "wzFa", name: "Farbe", typ: "auswahl", wahl: Object.keys(WZ_FARBE) },
+    { id: "wzDeck", name: "Deckkraft", typ: "zahl", min: 5, max: 100, schritt: 5, einheit: "%" },
+    { id: "wzGr", name: "Größe", typ: "zahl", min: 30, max: 200, schritt: 10, einheit: "%" },
+    abschnitt("Kopf- und Fußzeile", "Platzhalter: {seite}, {seiten}, {datum}, {datei}"),
+    ...zeilen("", platz),
+    { id: "kfGr", name: "Schriftgröße", typ: "zahl", min: 6, max: 24, schritt: 1, einheit: "pt" },
+    { id: "kfFa", name: "Farbe", typ: "auswahl", wahl: Object.keys(KF_FARBE) },
+    { id: "kfRand", name: "Abstand zum Rand", typ: "zahl", min: 3, max: 30, schritt: 1, einheit: "mm" },
+    { id: "kfOhne1", name: "Erste Seite ohne Kopf, Fuß und Seitenzahl", typ: "schalter" },
+    abschnitt("Seitenzahlen"),
+    { id: "nummer", name: "Seitenzahlen", typ: "schalter" },
+    { id: "nummerOrt", name: "Stehen", typ: "auswahl", wahl: ["Unten links", "Unten Mitte", "Unten rechts", "Oben links", "Oben Mitte", "Oben rechts"] },
+    { id: "nummerArt", name: "Form", typ: "auswahl", wahl: ["1 / 9", "Seite 1 von 9", "1", "– 1 –"] },
+    { id: "nummerStart", name: "Zählung beginnt bei", typ: "zahl", min: 0, max: 999, schritt: 1 },
+    { id: "bates", name: "Bates-Nummer, Vorsatz", typ: "text", platz: "z. B. AKTE-" },
+    abschnitt("Hintergrund"),
+    { id: "tonung", name: "Tönung", typ: "auswahl", wahl: ["Ohne", "Creme", "Grau", "Blau"] }];
+  oeffne("Gestalten", el => (daten.auswahl.length ? [...einzeln, ...alle] : [...alle, ...einzeln]).forEach(o => el.append(feld(o))));
 }
 function blattLizenzen() {               /* Lizenzhinweise der eingebauten Teile; die Texte stecken in dieser Datei, damit sie mit ihr weitergegeben werden */
   let D = null; try { D = JSON.parse(document.getElementById("lizenzen-daten").textContent); } catch (e) {}
@@ -3528,13 +3619,10 @@ function svgObj(o, k, an, z) {
 function svgSeite(d, s, n, w, h, z) {
   const g = d.gest, hv = `font-family="${SCHRIFT.Helvetica}"`, fuss = (t, wo) => `<text x="${wo < 0 ? 28 : wo > 0 ? w - 28 : w / 2}" y="${h - 20}" text-anchor="${wo < 0 ? "start" : wo > 0 ? "end" : "middle"}" font-size="9" ${hv} fill="#404047">${esc(t)}</text>`;
   let a = "";
-  if (g.tonung !== "Ohne") a += `<rect width="${w}" height="${h}" fill="${TON[g.tonung]}" style="mix-blend-mode:multiply"/>`;
-  if (g.wz) { const gr = wzGr(g.wz, w, h); a += `<text x="${w / 2}" y="${h / 2 + gr * 0.35}" text-anchor="middle" font-size="${gr}" font-weight="700" ${hv} fill="#80808c" fill-opacity=".3" transform="rotate(-45 ${w / 2} ${h / 2})">${esc(g.wz)}</text>`; }
-  if (g.kopf) a += `<text x="${w / 2}" y="28" text-anchor="middle" font-size="9" ${hv} fill="#404047">${esc(g.kopf)}</text>`;
-  if (g.fuss) a += fuss(g.fuss, 0);
-  if (g.nummer) { const o = g.nummerOrt || "Unten rechts", wo = o.endsWith("links") ? -1 : o.endsWith("rechts") ? 1 : 0;
-    a += o.startsWith("Oben") ? fuss((n + 1) + " / " + d.seiten.length, wo).replace('y="' + (h - 20) + '"', 'y="28"') : fuss((n + 1) + " / " + d.seiten.length, wo); }
-  if (g.bates) a += fuss(g.bates + String(n + 1).padStart(6, "0"), -1);
+  const GS = gestaltung(d, s, n, w, h);
+  if (GS.ton) a += `<rect width="${w}" height="${h}" fill="${GS.ton}" style="mix-blend-mode:multiply"/>`;
+  GS.wz.forEach(z => { a += `<text x="${z.x}" y="${z.y + z.gr * 0.35}" text-anchor="middle" font-size="${z.gr}" font-weight="700" ${hv} fill="${z.fa}" fill-opacity="${z.deck}"${z.a ? ` transform="rotate(${-z.a} ${z.x} ${z.y})"` : ""}>${esc(z.t)}</text>`; });
+  GS.zeilen.forEach(z => { a += `<text x="${z.x}" y="${z.y}" text-anchor="${z.wo < 0 ? "start" : z.wo > 0 ? "end" : "middle"}" font-size="${z.gr}" ${hv} fill="${z.fa}">${esc(z.t)}</text>`; });
   (lager.get(s.q).wid[s.i + "|" + s.dreh] || []).forEach(f => { if (!(f.n in d.form)) return; const v = d.form[f.n], gr = Math.min(11, f.h * 0.7);
     a += `<rect x="${f.x + 1}" y="${f.y + 1}" width="${f.w - 2}" height="${f.h - 2}" fill="#eef0ff"/>` + (v === true || (f.ex && v === f.ex) ? `<path d="M${f.x + f.w * 0.2} ${f.y + f.h * 0.55}l${f.w * 0.2} ${f.h * 0.22}l${f.w * 0.4} -${f.h * 0.5}" fill="none" stroke="#111" stroke-width="1.5"/>`
       : typeof v === "string" && !f.ex ? `<text x="${f.x + 2}" y="${f.y + f.h / 2 + gr * 0.35}" font-size="${gr}" ${hv} fill="#111">${esc(v)}</text>` : ""); });
@@ -3824,6 +3912,7 @@ const ziehSAus = () => {
   const z = ziehS; ziehS = null; clearTimeout(z.uhr);
   if (!z.an) return;
   zugEnde = Date.now();
+  if (!z.ziel) { const id = z.k.dataset.id, i = daten.auswahl.indexOf(id); i < 0 ? daten.auswahl.push(id) : daten.auswahl.splice(i, 1); }     /* gehalten, aber nicht verschoben: Seite (ab)wählen */
   if (z.ziel) {
     const d = dok(), id = z.k.dataset.id, mit = daten.auswahl.includes(id) ? d.seiten.filter(s => daten.auswahl.includes(s.id)) : d.seiten.filter(s => s.id === id);
     if (!mit.some(s => s.id === z.ziel.dataset.id)) { merke(); d.seiten = d.seiten.filter(s => !mit.includes(s)); d.seiten.splice(d.seiten.findIndex(s => s.id === z.ziel.dataset.id) + (z.nach ? 1 : 0), 0, ...mit); melde(mit.length > 1 ? mit.length + " Seiten verschoben" : "Seite verschoben"); }
@@ -4362,7 +4451,7 @@ function leisteInhalt() {
     if (bildWahl && seiteVon(bildWahl.s)) return { titel: bildWahl.b.vektor ? "Grafik" : "Bild", hinweis: "aus der PDF", schl: "b" + bildWahl.s + bildKey(bildWahl.b), defs: bildOpt(), fertig: frei };
     if (zeile()) { const l = zeile(); return { titel: "Text", hinweis: l.sicht ? "geändert" : l.pdf ? "aus der PDF" : "gelesen", schl: "z" + zeileWahl.s + zeileWahl.k, defs: zeileOpt(), fertig: frei, auf: "ocrZeile|text", ohneFokus: true }; }
     if (feldWahl) { const f = opt("formular").find(x => x.id === "ff:" + feldWahl); if (f) return { titel: "Feld", hinweis: feldWahl, schl: "f" + feldWahl, defs: [f], fertig: frei, auf: f.typ === "schalter" ? null : f.id + "|" + f.typ }; }
-    return { start: true, defs: [{ ...akt("Einfügen", "plus", blattEinfuegen), voll: true, nur: "schmal" }, akt("Seiten", "seiten", () => { waehle("seiten"); melde("Antippen öffnet, Halten verschiebt"); }), { ...akt("Aufgaben", "aufgaben", blattAufgaben), nur: "mittel" }, akt("Export", "export", blattExport), ...(zwischen ? [akt("Ablage", "zwischen", einfuegenKnopf)] : [])] };
+    return { start: true, defs: [{ ...akt("Einfügen", "plus", blattEinfuegen), voll: true, nur: "schmal" }, akt("Seiten", "seiten", () => { waehle("seiten"); melde("Kreis wählt aus, Bild öffnet, Halten verschiebt"); }), { ...akt("Aufgaben", "aufgaben", blattAufgaben), nur: "mittel" }, akt("Export", "export", blattExport), ...(zwischen ? [akt("Ablage", "zwischen", einfuegenKnopf)] : [])] };
   }
   if (aktiv === "ocr") {
     const zs = zeileWahl && seiteVon(zeileWahl.s), n = (d.seiten[sicht].ocr || []).length;
@@ -4425,6 +4514,8 @@ function baueLeiste() {
   I.defs.forEach(o => { if (o.typ !== "eigen") s.append(chip(o)); });
   L.append(s);
   if (!neu) s.scrollLeft = links;
+  const rand = () => { const m = s.scrollWidth - s.clientWidth; s.classList.toggle("links", s.scrollLeft > 2); s.classList.toggle("rechts", m > 2 && s.scrollLeft < m - 2); };
+  s.addEventListener("scroll", rand, { passive: true }); requestAnimationFrame(rand);
   if (I.fertig) { const b = document.createElement("button"); b.type = "button"; b.className = "haupt"; b.textContent = "Fertig"; b.addEventListener("click", I.fertig); L.append(b); }
   baueFach(I.defs.find(o => o.id + "|" + o.typ === fach), fokus);
 }
@@ -4747,7 +4838,7 @@ function fuelleAufgaben(el) {
       ["bild", "Bilder aus der PDF holen", "Alle auf einmal sichern. Einzelne Bilder tippst du direkt im Dokument an.", holeBilder],
       ["drucken", "Drucken", "", drucke]]],
     ["Seiten", [
-      ["seiten", "Seiten", "Übersicht: antippen öffnet, halten verschiebt, drehen, löschen, teilen. Am Rechner auch in der breiten linken Leiste", () => { waehle("seiten"); melde("Antippen öffnet, Halten verschiebt"); }],
+      ["seiten", "Seiten", "Übersicht: Kreis wählt aus, Bild öffnet, halten verschiebt. Drehen, löschen, teilen. Am Rechner auch in der breiten linken Leiste", () => { waehle("seiten"); melde("Kreis wählt aus, Bild öffnet, Halten verschiebt"); }],
       ["rahmen", "Skalieren und zuschneiden", "Weißraum wegschneiden, Bereich wählen, A0 bis A5, Prozent", blattSkalieren],
       ["plus", "Datei anhängen", "Weitere PDF oder Fotos ans Ende", () => waehleDatei(ANNAHME, true).then(f => ladeDateien(f, true))]]],
     ["Ausfüllen und unterschreiben", [
@@ -4764,10 +4855,7 @@ function fuelleAufgaben(el) {
       ["schutz", "Metadaten und Skripte", "Beim Speichern entfernen", () => blattFelder("Schützen", [
         { id: "ohneMeta", name: "Metadaten entfernen", typ: "schalter" }, { id: "ohneSkript", name: "Skripte und Anhänge entfernen", typ: "schalter" },
         hinweis("Beides wirkt beim Speichern. Geschwärzte Seiten werden beim Speichern neu als Bild aufgebaut, der Inhalt darunter ist dann wirklich weg.")])],
-      ["gestalten", "Wasserzeichen und Seitenzahlen", "Auch Kopfzeile, Fußzeile, Bates, Hintergrund", () => blattFelder("Gestalten", [
-        { id: "wz", name: "Wasserzeichen", typ: "text", platz: "z. B. Entwurf" }, { id: "kopf", name: "Kopfzeile", typ: "text" }, { id: "fuss", name: "Fußzeile", typ: "text" },
-        { id: "nummer", name: "Seitenzahlen", typ: "schalter" }, { id: "nummerOrt", name: "Seitenzahlen stehen", typ: "auswahl", wahl: ["Unten links", "Unten Mitte", "Unten rechts", "Oben links", "Oben Mitte", "Oben rechts"] }, { id: "bates", name: "Bates-Nummer, Vorsatz", typ: "text", platz: "z. B. AKTE-" },
-        { id: "tonung", name: "Hintergrund", typ: "auswahl", wahl: ["Ohne", "Creme", "Grau", "Blau"] }])]]],
+      ["gestalten", "Wasserzeichen, Kopf- und Fußzeile", "Seitenzahlen, Bates, Hintergrund; auf Wunsch je Seite anders", blattGestalten]]],
     ["Finden und prüfen", [
       ["suche", "Suchen", "Text im Dokument finden", () => waehle("suche")],
       ["lesez", "Lesezeichen", d ? d.lesez.length + " gesetzt" : "", blattLesezeichen],
@@ -4779,7 +4867,7 @@ function fuelleAufgaben(el) {
       ["hilfe", "Lizenzen", "Eingebaute Bibliotheken, Sprachdaten und Schriften mit ihren Lizenzen", blattLizenzen],
       ["thema", "Darstellung", thema() === "dunkel" ? "Dunkel, zu Licht wechseln" : "Licht, zu Dunkel wechseln", () => { setzeThema(thema() === "dunkel" ? "licht" : "dunkel"); schliesse(); }, true],
       ["vollbild", "Vollbild", "", () => { const e = document.documentElement; schliesse(); document.fullscreenElement ? document.exitFullscreen() : e.requestFullscreen ? e.requestFullscreen() : melde("Hier nicht möglich"); }, true],
-      ["hilfe", "Hilfe", "So bedienst du den Editor", blattHilfe, true],
+      ["hilfe", "Hilfe", "So bedienst du den Editor · Version " + VERSION, blattHilfe, true],
       ["loeschen", "Alles löschen", "Alle Dokumente, die Unterschrift und den gesicherten Stand", () => frage("Alles löschen", "Alle Dokumente, die gespeicherte Unterschrift und den gesicherten Stand auf diesem Gerät löschen? Das lässt sich nicht zurückholen.", "Alles löschen", async () => {
         daten.docs = []; daten.akt = 0; daten.wahl = null; daten.auswahl = []; verlauf.length = zukunft.length = 0; aktiv = "waehlen";
         lager.forEach(L => freigeben(L.pdf)); lager.clear(); bilder.clear(); daumenLager.clear(); sBild = null; zBilder.length = 0; zeileWahl = feldWahl = bildWahl = null; treffer = [];
